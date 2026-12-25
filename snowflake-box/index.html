@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Snowflake music box</title>
+<meta name="claude:search" content="Cut a folded paper snowflake with your pointer and hear it played as a music box. Holes you snip become notes as the unfolded flake turns under a brass comb, with the chords changing on each of its six arms. White paper on cranberry red. A generative music toy, paper snowflake maker and disc music box in one.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@500;700&display=swap">
+<style>
+/* One palette in both themes: cranberry, paper, pine, brass */
+:root{color-scheme:light;--red:#b5142f;--pine:#0d4336;--brass:#f0c75e;--paper:#fff}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--red);color:var(--paper);font:500 16px/1.4 Nunito,system-ui,sans-serif;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,3fr) minmax(0,2fr);overflow:hidden}
+section{position:relative}canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#side{background:var(--pine);display:flex;flex-direction:column;padding:18px 20px 0}
+h1{font:700 clamp(32px,4.4vw,50px)/1 "Mountains of Christmas",Georgia,serif;margin:0 0 6px}p{margin:0;max-width:44ch}
+#cutbox{position:relative;flex:1;min-height:0}#w{touch-action:none;cursor:crosshair}
+footer{grid-column:1/-1;background:var(--paper);color:var(--pine);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:12px max(16px,2vw)}
+button{font:700 16px/1.2 Nunito,system-ui,sans-serif;min-height:44px;padding:10px 18px;border:0;border-radius:8px;background:#dfeae6;color:var(--pine);cursor:pointer}
+button:hover{background:#c9dcd5}button.go{background:var(--red);color:#fff;min-width:104px}button.go:hover{background:#94102a}
+button:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+label{display:flex;align-items:center;gap:10px;font-weight:700;margin-left:auto}input{width:130px;height:32px;accent-color:var(--red)}
+@media(max-width:640px),(max-aspect-ratio:1/1){body{grid-template:minmax(0,1.05fr) minmax(0,1fr) auto/minmax(0,1fr)}#side{padding:12px 16px 0}h1{font-size:30px;margin-bottom:2px}p{font-size:15px}}
+@media(max-width:640px){footer{padding:10px 12px;gap:8px}button{padding:8px 12px}label{margin:0}}
+</style></head><body>
+<section><canvas id="d" aria-label="The unfolded snowflake turning under a brass comb"></canvas></section>
+<section id="side"><h1>Snowflake music box</h1><p>Draw a loop on the folded paper to snip it out. Holes that catch the comb become notes.</p><div id="cutbox"><canvas id="w" aria-label="Folded paper. Draw a loop to cut a hole."></canvas></div></section>
+<footer><button class="go" id="play">Play</button><button id="undo">Undo snip</button><button id="fresh">New paper</button><button id="luck">Surprise me</button><label for="speed">Speed<input id="speed" type="range" min="1.4" max="5" step=".1" value="3"></label></footer>
+<script>
+{
+const $=i=>document.getElementById(i),TAU=Math.PI*2,A=Math.PI/6,R=Math.random,Z=640,TEETH=14,STEPS=16;
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+/* Paper space: the fold's tip is (0,0), a point is (angle from the left fold, radius 0..1). Cuts are kept as x,y with the wedge centred on "up". */
+const pol=(a,r)=>[Math.sin(a-A/2)*r,-Math.cos(a-A/2)*r];
+const gem=(deg,r,w,h)=>{const a=deg*Math.PI/180,c=pol(a,r),u=pol(a,1),v=[-u[1],u[0]];return[[0,h],[w,0],[0,-h],[-w,0]].map(([s,t])=>[c[0]+v[0]*s+u[0]*t,c[1]+v[1]*s+u[1]*t])};
+const start=()=>[gem(0,.3,.05,.08),gem(30,.42,.07,.05),gem(0,.56,.1,.06),gem(16,.66,.035,.05),gem(30,.76,.09,.07),gem(0,.84,.07,.05),gem(17,1.02,.12,.13),gem(30,.18,.03,.05),gem(13,.45,.02,.045)];
+let cuts=start();
+/* ---------- the folded wedge, as one sprite in two paper shades ---------- */
+const OX=Z*.3,OY=Z*1.02,sprites=[mk(Z*.6,Z*1.04),mk(Z*.6,Z*1.04)];let mask;
+const poly=(x,p)=>{x.beginPath();p.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.closePath()};
+function wedge(x,pad){x.beginPath();x.moveTo(0,0);x.arc(0,0,1,-Math.PI/2-A/2-pad,-Math.PI/2+A/2+pad);x.closePath()}
+function paper(){sprites.forEach((c,i)=>{const x=c.getContext('2d',{willReadFrequently:true});x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.clearRect(0,0,c.width,c.height);x.setTransform(Z,0,0,Z,OX,OY);
+    const g=x.createLinearGradient(-.26,0,.26,0);g.addColorStop(0,i?'#e3e9ee':'#ffffff');g.addColorStop(1,i?'#f3f6f8':'#f7f9fb');x.fillStyle=g;wedge(x,.006);x.fill();
+    x.globalCompositeOperation='destination-out';for(const p of cuts){poly(x,p);x.fill()}});
+  mask=sprites[0].getContext('2d').getImageData(0,0,Z*.6|0,Z*1.04|0);score()}
+function hole(a,r){const[x,y]=pol(a,r),X=Math.round(OX+x*Z),Y=Math.round(OY+y*Z);return mask.data[(Y*mask.width+X)*4+3]<128}
+/* ---------- holes to notes: a tooth sounds when paper gives way to a hole ---------- */
+const tooth=t=>.15+t*.0625;let notes=[];
+function score(){notes=Array.from({length:STEPS},()=>[]);const F=STEPS*6;
+  for(let t=0;t<TEETH;t++){let was=null;for(let i=-1;i<F;i++){let a=((i+F)%F+.5)/F*2*A;if(a>A)a=2*A-a;const h=hole(a,tooth(t));if(i>=0&&h&&!was){const s=i/6|0;if(!notes[s].includes(t))notes[s].push(t)}was=h}}}
+/* one chord per arm of the flake; neighbouring teeth stay on chord tones, so any cut sounds sweet */
+const chords=[[0,2,4,7],[-1,2,7,9],[0,4,7,9],[-1,2,4,7],[0,5,7,9],[-1,2,5,7]];
+const pitch=(t,bar)=>349.23/2*2**((chords[bar%6][t%4]+12*(t>>2))/12);
+
+/* ---------- sound ---------- */
+let ac,out,on=false,pos=0,t0=0,p0=0,next=0,bar=3,hits=[],count=0;
+const now=()=>ac?ac.currentTime:performance.now()/1000;
+function audio(){if(ac)return;try{ac=new(window.AudioContext||webkitAudioContext)();out=ac.createGain();out.gain.value=.5;const c=ac.createDynamicsCompressor(),d=ac.createDelay(1),f=ac.createGain(),w=ac.createGain();d.delayTime.value=.31;f.gain.value=.34;w.gain.value=.3;out.connect(c);out.connect(d);d.connect(f).connect(d);d.connect(w).connect(c);c.connect(ac.destination)}catch(e){ac=null}}
+function pluck(f,t,v){count++;if(!ac)return;for(const[m,g,l]of[[1,1,1.9],[3.01,.22,.7],[6.2,.09,.18]]){const o=ac.createOscillator(),e=ac.createGain();o.frequency.value=f*m;e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(v*g,t+.004);e.gain.exponentialRampToValueAtTime(.0001,t+l);o.connect(e).connect(out);o.start(t);o.stop(t+l+.05)}}
+const where=()=>on?p0+(now()-t0)/bar:pos;
+function anchor(){pos=where();p0=pos;t0=now();next=Math.ceil(pos*STEPS-1e-6)}
+function pump(){if(!on)return;const lim=where()+.16/bar;let g=0;while(next/STEPS<lim&&g++<64){const s=((next%STEPS)+STEPS)%STEPS,b=Math.floor(next/STEPS),t=t0+(next/STEPS-p0)*bar;
+    if(t>now()-.1){const l=notes[s];for(const k of l){pluck(pitch(k,b),Math.max(now(),t),.3/Math.sqrt(l.length+1)*(1.15-k*.03));hits.push({k,t})}}next++}}
+setInterval(pump,40);
+function setPlay(v){if(v){audio();if(ac)ac.resume();anchor();on=true}else{pos=where();on=false}$('play').textContent=v?'Pause':'Play'}
+
+/* ---------- drawing ---------- */
+const d=$('d'),w=$('w'),dx=d.getContext('2d'),wx=w.getContext('2d');let path=null,falls=[],V={};
+function fit(c){const r=c.getBoundingClientRect(),s=Math.min(2,devicePixelRatio||1),W=Math.round(r.width*s),H=Math.round(r.height*s);if(c.width!==W||c.height!==H){c.width=W;c.height=H}return[W/s,H/s,s]}
+const flake=mk(1000,1000);
+function unfold(){const x=flake.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,1000,1000);const k=490/Z;
+  for(let i=0;i<12;i++){const m=i%2;x.setTransform(1,0,0,1,500,500);x.rotate(i*A+A/2);if(m)x.scale(-1,1);x.scale(k,k);x.drawImage(sprites[m],-OX,-OY)}
+  shadow=mk(1000,1000);const s=shadow.getContext('2d');s.drawImage(flake,0,0);s.globalCompositeOperation='source-in';s.fillStyle='#5e0616';s.fillRect(0,0,1000,1000)}
+let shadow;
+const snow=Array.from({length:46},()=>[R(),R(),1+R()*2.4,.02+R()*.03]);
+function draw(t){
+  let[W,H,s]=fit(d);const x=dx,cx=W/2,cy=H/2,r=Math.min(W,H)*.45,rot=-where()*2*A;
+  x.setTransform(s,0,0,s,0,0);x.fillStyle='#b5142f';x.fillRect(0,0,W,H);x.fillStyle='#cf3a50';for(const f of snow){x.beginPath();x.arc(f[0]*W,((f[1]+(on?t*f[3]:0))%1)*H,f[2],0,TAU);x.fill()}
+  for(const[im,o]of[[shadow,r*.035],[flake,0]]){x.save();x.translate(cx+o,cy+o*1.3);x.rotate(rot);x.drawImage(im,-r,-r,2*r,2*r);x.restore()}
+  // brass comb, fixed over the disc
+  const n=now();hits=hits.filter(h=>n-h.t<.7);const bx=cx+r*.075,g=x.createLinearGradient(bx,0,bx+r*.06,0);g.addColorStop(0,'#fbe19a');g.addColorStop(.5,'#e3b041');g.addColorStop(1,'#a87420');
+  x.fillStyle='rgba(60,4,16,.35)';x.fillRect(bx+3,cy-r*1.04+4,r*.06,r*.96);x.fillStyle=g;x.beginPath();x.rect(bx,cy-r*1.04,r*.06,r*.96);x.fill();
+  for(let k=0;k<TEETH;k++){const y=cy-tooth(k)*r,h=hits.find(h=>h.k===k&&h.t<=n),a=h?1-(n-h.t)/.7:0,bend=a*Math.sin((n-(h?h.t:0))*70)*r*.008;
+    x.strokeStyle=a>.05?'#ffe9ae':'#d9a63a';x.lineWidth=r*.017;x.lineCap='round';x.beginPath();x.moveTo(bx+2,y);x.lineTo(cx,y+bend);x.stroke();
+    if(a>0){x.strokeStyle=`rgba(13,67,54,${a})`;x.lineWidth=3;x.beginPath();x.arc(cx,y,r*(.02+.09*(1-a)),0,TAU);x.stroke()}}
+  [W,H,s]=fit(w);const q=wx,K=Math.min(H*.93,W*1.72);V={K,ox:W/2,oy:H/2+K/2};
+  q.setTransform(s,0,0,s,0,0);q.clearRect(0,0,W,H);q.save();q.translate(V.ox,V.oy);q.scale(K/Z,K/Z);q.save();q.globalAlpha=.3;q.translate(10,10);q.filter='none';q.drawImage(sprites[1],-OX,-OY);q.restore();q.drawImage(sprites[0],-OX,-OY);
+  for(const f of falls){const a=(t-f.t)*1.2;q.save();q.translate(f.c[0]*Z+Math.sin(a*6)*22,f.c[1]*Z+a*a*620);q.rotate(a*f.v);q.globalAlpha=Math.max(0,1-a/1.3);q.drawImage(f.im,-OX-f.c[0]*Z,-OY-f.c[1]*Z);q.restore()}falls=falls.filter(f=>t-f.t<1.1);
+  q.restore();
+  if(path){q.setLineDash([7,5]);q.lineWidth=2.5;q.strokeStyle='#b5142f';q.beginPath();path.forEach((p,i)=>q[i?'lineTo':'moveTo'](V.ox+p[0]*K,V.oy+p[1]*K));q.closePath();q.stroke();q.setLineDash([])}}
+function redo(){paper();unfold();$('undo').disabled=!cuts.length}
+
+/* ---------- scissors ---------- */
+const at=e=>{const r=w.getBoundingClientRect();return[(e.clientX-r.left-V.ox)/V.K,(e.clientY-r.top-V.oy)/V.K]};
+w.onpointerdown=e=>{path=[at(e)];try{w.setPointerCapture(e.pointerId)}catch(_){}};
+w.onpointermove=e=>{if(!path)return;const p=at(e),l=path[path.length-1];if(Math.hypot(p[0]-l[0],p[1]-l[1])>.004)path.push(p)};
+w.onpointercancel=()=>path=null;
+w.onpointerup=()=>{const p=path;path=null;if(!p||p.length<3)return;let a=0;p.forEach((q,i)=>{const n=p[(i+1)%p.length];a+=q[0]*n[1]-n[0]*q[1]});if(Math.abs(a)/2<.0002)return;
+  const im=mk(sprites[0].width,sprites[0].height),x=im.getContext('2d');x.drawImage(sprites[0],0,0);x.globalCompositeOperation='destination-in';x.setTransform(Z,0,0,Z,OX,OY);poly(x,p);x.fill();
+  const c=[0,1].map(k=>p.reduce((s,q)=>s+q[k],0)/p.length);falls.push({im,c,t:performance.now()/1000,v:(R()-.5)*9});cuts.push(p);redo()};
+$('undo').onclick=()=>{cuts.pop();redo()};$('fresh').onclick=()=>{cuts=[];redo()};
+$('luck').onclick=()=>{cuts=[];const n=8+R()*5|0;for(let i=0;i<n;i++){const r=.16+.78*(i+R()*.7)/n;cuts.push(gem([0,30,8+R()*14][R()*3|0],r,(.025+R()*.075)*(.5+r*.6),.025+R()*.055))}cuts.push(gem(R()<.5?0:15,1.03,.06+R()*.1,.08+R()*.12));if(R()<.6)cuts.push(gem(30,1.02,.05+R()*.08,.05+R()*.1));redo()};
+$('play').onclick=()=>setPlay(!on);$('speed').oninput=e=>{const v=6.4-e.target.value;pos=where();bar=v;if(on){p0=pos;t0=now();next=Math.max(next,Math.ceil(pos*STEPS))}};
+bar=6.4-$('speed').value;
+redo();const loop=()=>{draw(performance.now()/1000);requestAnimationFrame(loop)};requestAnimationFrame(loop);
+window.box={draw:()=>draw(performance.now()/1000),notes:()=>notes.map(n=>n.slice()),state:()=>({on,pos:where(),count,cuts:cuts.length,ac:ac&&ac.state}),
+  /* independent check: rotate the drawn flake and read the pixels under each tooth */
+  check(){const p=flake.getContext('2d').getImageData(0,0,1000,1000).data;let bad=0,n=0;for(let i=0;i<360;i++)for(let k=0;k<TEETH;k++){const a=(i+.5)/360*TAU,r=tooth(k)*490,X=Math.round(500+Math.sin(a)*r),Y=Math.round(500-Math.cos(a)*r);let f=a%(2*A);if(f>A)f=2*A-f;n++;bad+=(p[(Y*1000+X)*4+3]<128)!==hole(f,tooth(k))}return{n,bad}}};
+}
+</script></body></html>

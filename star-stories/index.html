@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Star stories</title>
+<meta name="claude:search" content="Join stars in a night sky to draw your own constellation, then hear its name and an invented myth. The story depends on the shape you drew: loops, branches and long lines become different figures. Finished constellations stay on your sky chart. A constellation maker, stargazing toy and tiny story generator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Almendra:wght@700&family=Alegreya+Sans:wght@400;700&display=swap">
+<style>
+/* A night subject: one palette in both themes */
+:root{color-scheme:dark;--ink:#062b33;--mint:#a8f0d4;--cream:#fdf3d9;--rose:#ff9d8a}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}[hidden]{display:none!important}
+body{margin:0;background:var(--ink);color:var(--cream);font:400 18px/1.45 "Alegreya Sans",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+#sky{flex:1;min-height:0;position:relative}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#panel{background:var(--cream);color:var(--ink);padding:16px max(18px,4vw) 18px;display:flex;flex-wrap:wrap;gap:12px 36px;align-items:center;justify-content:space-between}
+#words{flex:1 1 340px;min-height:104px}h1{font:700 clamp(28px,4vw,42px)/1.05 Almendra,Georgia,serif;margin:0 0 4px}p{margin:0;max-width:64ch}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:700 17px/1.2 "Alegreya Sans",system-ui,sans-serif;min-height:44px;padding:10px 18px;border:0;border-radius:6px;background:#e4dcc0;color:var(--ink);cursor:pointer}button:hover:not(:disabled){background:#d5cba6}
+button.go{background:#0b5a62;color:#fff}button.go:hover:not(:disabled){background:#0f717b}button:disabled{opacity:.45;cursor:default}
+button:focus-visible{outline:3px solid var(--rose);outline-offset:2px}
+</style></head><body>
+<div id="sky"><canvas id="c" aria-label="Night sky. Drag from star to star to join them."></canvas></div>
+<div id="panel"><div id="words" role="status"><h1 id="t">Star stories</h1><p id="s">Drag from star to star to draw a figure. Any shape will do: loops, branches and long lines each tell a different kind of story.</p></div>
+<div class="row"><button class="go" id="tell" disabled>Tell its story</button><button id="undo" disabled>Undo line</button><button id="wipe">New sky</button></div></div>
+<script>
+{
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),TAU=Math.PI*2;
+let seed,stars,lines=[],done=[],from=-1,at=null,hover=-1,W,H,S,bg;
+const rng=s=>()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const save=()=>{try{localStorage.starStories=JSON.stringify({seed,done})}catch(e){}};
+function sow(s){seed=s;const r=rng(s);stars=[];let g=0;while(stars.length<84&&g++<9000){const p=[.03+r()*.94,.05+r()*.9,Math.pow(r(),2.4)];if(stars.every(q=>Math.hypot((q[0]-p[0])*1.5,q[1]-p[1])>.072))stars.push(p)}}
+function size(){const b=$('sky').getBoundingClientRect();W=b.width;H=b.height;S=Math.min(2,devicePixelRatio||1);c.width=W*S;c.height=H*S;
+  bg=document.createElement('canvas');bg.width=c.width;bg.height=c.height;const k=bg.getContext('2d'),r=rng(seed+7);k.scale(S,S);
+  const g=k.createLinearGradient(0,0,0,H);g.addColorStop(0,'#041a2b');g.addColorStop(.6,'#0b4450');g.addColorStop(1,'#2f7a72');k.fillStyle=g;k.fillRect(0,0,W,H);
+  k.save();k.translate(W/2,H*.45);k.rotate(-.5);const L=Math.hypot(W,H);for(let i=0;i<90;i++){const u=(r()-.5)*L,v=(r()+r()+r()-1.5)*H*.2,q=30+r()*90,m=k.createRadialGradient(u,v,0,u,v,q);m.addColorStop(0,`rgba(${r()<.3?'255,170,160':'168,240,220'},.055)`);m.addColorStop(1,'rgba(168,240,220,0)');k.fillStyle=m;k.fillRect(u-q,v-q,2*q,2*q)}
+  k.fillStyle='#e9fff6';for(let i=0;i<900;i++){k.globalAlpha=.12+r()*.4;const w=.4+r()*.8;k.fillRect((r()-.5)*L,(r()+r()+r()-1.5)*H*(i%3?.24:.75),w,w)}k.restore();
+  k.fillStyle='#04212a';k.beginPath();k.moveTo(0,H);for(let i=0;i<=60;i++)k.lineTo(i/60*W,H-16-14*Math.sin(i*.31+seed%9)-9*Math.sin(i*.83));k.lineTo(W,H);k.fill()}
+const P=i=>[stars[i][0]*W,stars[i][1]*(H-34)];
+const near=(p,r)=>{let b=-1,m=r;stars.forEach((_,i)=>{const q=P(i),d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<m){m=d;b=i}});return b};
+function draw(t){x.setTransform(1,0,0,1,0,0);x.drawImage(bg,0,0);x.setTransform(S,0,0,S,0,0);x.lineCap='round';
+  const seg=(l,col,w)=>{x.strokeStyle=col;x.lineWidth=w;for(const[a,b]of l){const p=P(a),q=P(b),d=Math.hypot(q[0]-p[0],q[1]-p[1])||1,u=(q[0]-p[0])/d*8,v=(q[1]-p[1])/d*8;x.beginPath();x.moveTo(p[0]+u,p[1]+v);x.lineTo(q[0]-u,q[1]-v);x.stroke()}};
+  for(const d of done){seg(d.l,'rgba(168,240,212,.55)',1.6);const q=d.l.flat().map(P),X=q.reduce((s,p)=>s+p[0],0)/q.length,Y=Math.max(...q.map(p=>p[1]))+24;x.font='700 18px Almendra,Georgia,serif';x.textAlign='center';x.fillStyle='#fdf3d9';const w=x.measureText(d.n).width/2+8;x.fillText(d.n,Math.min(W-w,Math.max(w,X)),Math.min(H-8,Y))}
+  seg(lines,'#ff9d8a',2.6);if(from>=0&&at){const p=P(from);x.setLineDash([5,6]);x.strokeStyle='#ff9d8a';x.lineWidth=2;x.beginPath();x.moveTo(...p);x.lineTo(...at);x.stroke();x.setLineDash([])}
+  const used=new Set(lines.flat());stars.forEach((s,i)=>{const p=P(i),r=(1.5+s[2]*3)*(1+.13*Math.sin(t*(1+s[0]*2)+i)),on=i===hover||i===from||used.has(i);x.globalAlpha=on?.4:.2;x.fillStyle=on?'#ff9d8a':['#a8f0d4','#fdf3d9','#ffc9a8'][i%3];x.beginPath();x.arc(...p,r*(on?4.4:3),0,TAU);x.fill();x.globalAlpha=1;x.fillStyle='#fffdf4';x.beginPath();x.arc(...p,r,0,TAU);x.fill();if(s[2]>.45){x.strokeStyle='rgba(255,253,244,.6)';x.lineWidth=.8;x.beginPath();x.moveTo(p[0]-r*3,p[1]);x.lineTo(p[0]+r*3,p[1]);x.moveTo(p[0],p[1]-r*3);x.lineTo(p[0],p[1]+r*3);x.stroke()}})}
+
+/* ---------- reading the figure ---------- */
+function shape(l){const deg={};for(const e of l)for(const v of e)deg[v]=(deg[v]||0)+1;const v=Object.keys(deg),up={};v.forEach(k=>up[k]=k);const f=k=>up[k]===k?k:f(up[k]);let parts=v.length;for(const[a,b]of l){const p=f(a),q=f(b);if(p!==q){up[p]=q;parts--}}
+  const pts=v.map(k=>P(+k)),w=Math.max(...pts.map(p=>p[0]))-Math.min(...pts.map(p=>p[0])),h=Math.max(...pts.map(p=>p[1]))-Math.min(...pts.map(p=>p[1]));
+  const loops=l.length-v.length+parts,most=Math.max(...Object.values(deg)),forks=Object.values(deg).filter(d=>d>2).length;
+  const kind=parts>1?'pair':loops>1?'web':loops===1?(forks?'kite':'ring'):most>3?'burst':forks?'branch':h>w*1.6?'tall':w>h*1.8?'long':'bend';return{kind,n:v.length,loops,parts}}
+const FIG={pair:['Twins','Rivals','Two Geese','Dancers'],web:['Net','Beehive','Harp','Cathedral'],kite:['Kettle','Snail','Lantern','Kite'],ring:['Crown','Pond','Drum','Locket'],burst:['Spider','Dandelion','Octopus','Anchor'],branch:['Stag','Heron','Rake','Winter Tree'],tall:['Ladder','Candle','Giraffe','Lighthouse'],long:['Eel','River','Night Train','Dachshund'],bend:['Fishhook','Swan','Sickle','Question']};
+const WHY={pair:'They are drawn apart because they have not spoken since.',web:'Count its loops and you have counted the times it changed its mind.',kite:'The loose end is where somebody let go.',ring:'It is closed, the old charts say, so that nothing inside can get out.',burst:'Every arm points at someone who owes it an apology.',branch:'It forks where the road did, and it took both ways.',tall:'It stands upright because it is still trying to see over the hill.',long:'It is so long that its tail has not heard the ending yet.',bend:'The bend is where it looked back.'};
+const ADJ=['Patient','Borrowed','Unpaid','Sleepless','Second','Reluctant','Salted','Polite','Lost','Humming','Left-Handed','Forgiven'];
+const WHO=['a baker who could not sleep','the last ferryman','a girl who collected echoes','a retired queen','the moon’s younger sister','a clockmaker with cold hands','a thief of small spoons','an honest weatherman'];
+const DID=['traded it to the dark for one more hour of evening','threw it at a wolf and missed','hung it up there to dry and forgot which night','hid it in the only place nobody dusts','lost it in a bet with the tide','set it free after it learned to sing'];
+const NOW=['Sailors steer by it only when they would rather arrive late.','If you see it before supper, someone is about to return a book.','Children born under it are never able to fold maps.','It rises early on days when the bread turns out well.','Dogs can see it at noon and are discreet about it.','Make a wish on it and it will ask you a follow-up question.'];
+function story(l){const f=shape(l);let h=seed;for(const e of l.map(e=>e.slice().sort((a,b)=>a-b).join('-')).sort())for(const k of e)h=Math.imul(h^k.charCodeAt(0),16777619);const r=rng(h),p=a=>a[r()*a.length|0],fig=p(FIG[f.kind]);
+  return{n:`The ${p(ADJ)} ${fig}`,s:`${f.n} stars. It once belonged to ${p(WHO)}, who ${p(DID)}. ${WHY[f.kind]} ${p(NOW)}`,kind:f.kind}}
+
+/* ---------- hands ---------- */
+let ac;const ping=i=>{try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.frequency.value=330*2**([0,2,4,7,9,12,14,16,19][Math.floor((1-stars[i][1])*8.99)]/12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.12,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+1.2);o.connect(g).connect(ac.destination);o.start();o.stop(t+1.3)}catch(e){}};
+const pos=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]},same=(a,b)=>lines.some(l=>l[0]===a&&l[1]===b||l[0]===b&&l[1]===a);
+const btn=()=>{$('tell').disabled=lines.length<2;$('undo').disabled=!lines.length};
+c.onpointerdown=e=>{at=pos(e);from=near(at,34);if(from>=0)ping(from);try{c.setPointerCapture(e.pointerId)}catch(_){}};
+c.onpointermove=e=>{at=pos(e);hover=near(at,from>=0?20:34);if(from>=0&&hover>=0&&hover!==from){if(!same(from,hover)){lines.push([from,hover]);ping(hover);btn()}from=hover}};
+c.onpointerup=c.onpointercancel=()=>{from=-1;at=null};
+$('undo').onclick=()=>{lines.pop();btn()};
+$('tell').onclick=()=>{const q=story(lines);$('t').textContent=q.n;$('s').textContent=q.s;done.push({l:lines,n:q.n});lines=[];btn();save();[0,1,2].forEach(k=>setTimeout(()=>ping(done[done.length-1].l[0][0]),k*140))};
+$('wipe').onclick=()=>{sow(Math.random()*1e9|0);done=[];lines=[];btn();save();size();$('t').textContent='A new sky';$('s').textContent='Nobody has named anything up here yet. Drag from star to star to begin.'};
+try{const d=JSON.parse(localStorage.starStories);sow(d.seed|0);done=d.done.filter(q=>typeof q.n==='string'&&q.l.every(e=>stars[e[0]]&&stars[e[1]]))}catch(e){sow(Math.random()*1e9|0)}
+const ro=new ResizeObserver(()=>{size();draw(0)});ro.observe($('sky'));size();const loop=t=>{draw(t/1000);requestAnimationFrame(loop)};requestAnimationFrame(loop);
+window.sky={P:()=>stars.map((_,i)=>P(i)),story,shape,draw:()=>draw(1),state:()=>({lines:lines.length,done:done.length})};
+}
+</script></body></html>

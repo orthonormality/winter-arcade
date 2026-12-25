@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Two shadows</title>
+<meta name="claude:search" content="A 3D shadow puzzle. A cloud of floating cubes looks like nonsense until you turn it to one exact angle, where it casts two different pictures on two walls at once. Solve eight puzzles, or draw any two shapes and the page works out a single sculpture that casts both, which can be saved as an STL for 3D printing. Similar to Shadowmatic, shadow art or the Godel, Escher, Bach cover.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600&family=Unbounded:wght@700&display=swap">
+<style>
+/* One palette in both themes: the two lamps (sunflower, coral) and the violet dark they leave behind. */
+:root{color-scheme:light;--ink:#2a1457;--violet:#4a2796;--sun:#ffc62e;--coral:#ff5f57;--paper:#fff}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;overflow:hidden;background:var(--violet);color:var(--ink);font:16px/1.45 Rubik,system-ui,sans-serif}
+[hidden]{display:none!important}
+#stage{flex:1;min-height:0;position:relative}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#stage canvas:active{cursor:grabbing}
+#msg{position:absolute;left:0;right:0;bottom:14px;text-align:center;pointer-events:none;padding:0 16px}
+#msg span{display:inline-block;background:var(--ink);color:#fff;border-radius:22px;padding:9px 20px;font-weight:600}
+#panel{background:var(--paper);padding:14px max(16px,3vw) 16px;display:flex;flex-wrap:wrap;gap:12px 32px;align-items:center;justify-content:space-between}
+h1{font:700 clamp(22px,3.4vw,32px)/1.05 Unbounded,Rubik,sans-serif;margin:0 0 4px}
+p{margin:0;max-width:56ch}.txt{flex:1 1 300px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:600 16px/1.2 Rubik,system-ui,sans-serif;min-height:44px;padding:10px 16px;border:0;border-radius:22px;background:#e9e1fa;color:var(--ink);cursor:pointer}
+button:hover{background:#d8cbf5}button.go{background:var(--violet);color:#fff}button.go:hover{background:#5f38b8}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+#make{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:flex-start;width:100%}
+.pad{display:grid;grid-template-columns:auto 1fr;gap:10px;flex:1 1 300px;max-width:460px}
+.pad canvas{width:132px;height:132px;border-radius:8px;touch-action:none;cursor:crosshair;image-rendering:pixelated}
+.pad .row{gap:6px;align-content:flex-start}.pad b{width:100%}
+.pad button{min-width:44px;padding:4px 10px;font-size:15px}
+.pad input{width:92px;height:44px;border:2px solid #cdbdf0;border-radius:10px;font:16px Rubik,sans-serif;padding:0 10px;color:var(--ink);background:#fff}
+#opts{flex:1 1 240px;display:grid;gap:10px}
+input[type=range]{width:100%;height:32px;accent-color:var(--violet)}label{font-weight:600;display:block}
+#stlN{font-size:14px}
+@media(max-width:600px){#panel{padding:10px 14px 12px;gap:8px}.pad{flex-basis:150px;grid-template-columns:1fr;gap:6px}.pad canvas{width:100%;max-width:120px;height:auto;aspect-ratio:1}.pad .stamps{display:none}#make{gap:8px 14px}#opts{gap:4px}}
+</style></head><body>
+<div id="stage"><div id="msg" role="status"></div></div>
+<div id="panel">
+  <div class="txt" id="play"><h1>Two shadows</h1><p id="hint">This cloud of cubes hides two pictures. Drag to turn it until both walls make sense.</p></div>
+  <div class="row" id="playB"><button id="help">Nudge me closer</button><button id="next">Skip</button><button class="go" id="toMake">Make your own</button></div>
+  <div id="make" hidden>
+    <div class="pad"><canvas id="pA" width="36" height="36" aria-label="Drawing pad for the back wall"></canvas><div class="row"><b>Back wall</b><input id="tA" maxlength="4" placeholder="Letter" aria-label="Letter or emoji for the back wall"><button data-clear="0">Clear</button><div class="row stamps" data-pad="0"></div></div></div>
+    <div class="pad"><canvas id="pB" width="36" height="36" aria-label="Drawing pad for the left wall"></canvas><div class="row"><b>Left wall</b><input id="tB" maxlength="4" placeholder="Letter" aria-label="Letter or emoji for the left wall"><button data-clear="1">Clear</button><div class="row stamps" data-pad="1"></div></div></div>
+    <div id="opts"><label for="dens">Dust to solid<input type="range" id="dens" min="0" max="100" value="0"></label>
+      <div class="row"><button id="spin" aria-pressed="false">Spin it</button><button id="stl">Save STL</button><button class="go" id="toPlay">Back to puzzles</button></div><span id="stlN"></span></div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),N=36,R=Math.random;
+/* ---------- pictures, in a 100-unit box, holes by even-odd ---------- */
+const ring=(x,y,r)=>`M${x-r} ${y}A${r} ${r} 0 1 0 ${x+r} ${y}A${r} ${r} 0 1 0 ${x-r} ${y}Z`;
+const star='M'+Array.from({length:10},(_,i)=>{const r=i%2?21:50,a=i*Math.PI/5;return(50+r*Math.sin(a)).toFixed(1)+' '+(50-r*Math.cos(a)).toFixed(1)}).join('L')+'Z';
+const P={
+ cat:'M26 2L39 15Q50 11 61 15L74 2L76 30Q75 42 67 47Q82 62 80 86Q88 84 86 70Q85 56 92 55Q100 60 97 78Q95 98 78 98L22 98Q16 64 33 47Q25 42 24 30Z'+ring(41,28,3.6)+ring(59,28,3.6),
+ fish:'M2 50Q30 4 66 42L97 12Q88 50 97 88L66 58Q30 96 2 50Z'+ring(24,45,5),
+ tree:'M50 0L72 28L62 28L82 54L70 54L94 84L58 84L58 100L42 100L42 84L6 84L30 54L18 54L38 28L28 28Z',star,
+ moth:'M50 22L60 12Q92 -2 98 14Q98 44 66 52Q90 62 78 86Q64 98 50 68Q36 98 22 86Q10 62 34 52Q2 44 2 14Q8 -2 40 12Z'+ring(78,24,7)+ring(22,24,7),
+ moon:'M70 4A49 49 0 1 0 70 96A54 54 0 0 1 70 4Z',
+ tooth:'M50 14Q34 0 18 8Q0 20 10 46Q18 60 22 84Q26 100 34 96Q40 90 42 70Q46 58 50 58Q54 58 58 70Q60 90 66 96Q74 100 78 84Q82 60 90 46Q100 20 82 8Q66 0 50 14Z',
+ crown:'M4 18L27 50L50 6L73 50L96 18L88 94L12 94Z'+ring(50,72,7)+ring(28,74,5)+ring(72,74,5),
+ key:ring(50,23,23)+ring(50,21,10)+'M44 45H56V72H76V81H56V88H72V98H44Z',
+ heart:'M50 96C10 62 2 44 2 28C2 6 36 -4 50 20C64 -4 98 6 98 28C98 44 90 62 50 96Z',
+ duck:'M14 28Q16 6 36 6Q56 8 54 30Q54 42 48 48Q70 48 97 34Q98 84 58 95L34 95Q8 88 12 62Q14 52 24 44Q18 42 16 37L-2 34Z'+ring(34,21,4),
+ umbrella:'M2 48Q8 4 50 2Q92 4 98 48Q87 39 76 48Q65 39 55 47V84Q54 99 40 99Q26 98 26 82H36Q36 90 41 90Q46 90 46 84V47Q35 39 24 48Q13 39 2 48Z',
+ rocket:'M50 0Q72 22 70 58L90 78V96L68 84H32L10 96V78L30 58Q28 22 50 0Z'+ring(50,38,9),
+ mushroom:'M4 48Q6 2 50 2Q94 2 96 48Q80 56 62 52Q62 78 70 98L30 98Q38 78 38 52Q20 56 4 48Z'+ring(34,28,7)+ring(62,22,6)+ring(74,39,4.5),
+ anchor:ring(50,13,13)+ring(50,13,5.5)+'M44 26V32H28V42H44V82Q24 78 18 62L27 62L12 42L0 64L8 63Q16 96 50 100Q84 96 92 63L100 64L88 42L73 62L82 62Q76 78 56 82V42H72V32H56V26Z',
+ snowman:'M36 0H64V14H74V20H64Q68 34 60 40Q74 48 64 62Q86 80 70 98H30Q14 80 36 62Q26 48 40 40Q32 34 36 20H26V14H36Z'+ring(45,27,2.6)+ring(55,27,2.6)
+};
+const levels=[['tree','star'],['cat','fish'],['key','heart'],['moth','moon'],['duck','umbrella'],['tooth','crown'],['rocket','mushroom'],['anchor','snowman']];
+/* raster: draw big, crop to the ink, scale to the full grid height so every layer of the sculpture is used */
+function raster(draw){const c=document.createElement('canvas');c.width=c.height=360;const x=c.getContext('2d',{willReadFrequently:true});draw(x);
+  const d=x.getImageData(0,0,360,360).data;let a=360,b=-1,e=360,f=-1;for(let j=0;j<360;j++)for(let i=0;i<360;i++)if(d[(j*360+i)*4+3]>90){a=Math.min(a,i);b=Math.max(b,i);e=Math.min(e,j);f=Math.max(f,j)}
+  const g=new Uint8Array(N*N);if(b<0)return g;
+  const w=b-a+1,h=f-e+1,W=Math.max(2,Math.min(N,Math.round(N*w/h))),o=document.createElement('canvas');o.width=o.height=N*4;const y=o.getContext('2d',{willReadFrequently:true});
+  y.drawImage(c,a,e,w,h,(N-W)*2,0,W*4,N*4);const q=y.getImageData(0,0,N*4,N*4).data;
+  for(let j=0;j<N;j++){let best=0,bi=0,any=0;for(let i=0;i<N;i++){let s=0;for(let v=0;v<4;v++)for(let u=0;u<4;u++)s+=q[((j*4+v)*N*4+i*4+u)*4+3];if(s>best){best=s;bi=i}if(s>2000)any=g[j*N+i]=1}
+    if(!any&&best>100)g[j*N+bi]=1} // keep hair-thin tips
+  return g}
+const pic=n=>raster(x=>{x.translate(30,30);x.scale(3,3);x.fill(new Path2D(P[n]),'evenodd')});
+const text=t=>raster(x=>{x.font=`700 ${t.length>1?150:260}px Rubik,sans-serif`;x.textAlign='center';x.textBaseline='middle';x.fillText(t,180,190)});
+
+/* ---------- the carving ----------
+   In each horizontal layer the back picture gives a set of x, the left picture a set of z. A cube may sit only where both are filled.
+   The fewest cubes that still cover every x and every z is max(|x|,|z|), paired off at random: that is the dust. More cubes only add solidity. */
+const hash=new Float32Array(N*N*N).map(()=>R());
+const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=R()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+let sil=[null,null],core=null,dens=0;
+function mend(A,B){ // a layer filled in one picture but empty in the other gets a thin stem there
+  const on=(G,j)=>{for(let i=0;i<N;i++)if(G[j*N+i])return i;return-1};
+  for(const[G,O]of[[A,B],[B,A]]){let last=N>>1;for(let j=0;j<N;j++){const k=on(G,j);if(k>=0){last=k;for(let i=0;i<N;i++)if(G[j*N+i]&&Math.abs(i-N/2)<Math.abs(last-N/2))last=i}else if(on(O,j)>=0)G[j*N+last]=1}}}
+function carve(A,B){A=A.slice();B=B.slice();mend(A,B);sil=[A,B];core=new Uint8Array(N*N*N);
+  for(let j=0;j<N;j++){const xs=[],zs=[];for(let i=0;i<N;i++){if(A[j*N+i])xs.push(i);if(B[j*N+i])zs.push(N-1-i)}if(!xs.length||!zs.length)continue;
+    shuf(xs);shuf(zs);for(let k=0;k<Math.max(xs.length,zs.length);k++)core[(j*N+zs[k%zs.length])*N+xs[k%xs.length]]=1}}
+function solid(d){const v=core.slice(),[A,B]=sil,p=d*d;if(d>0)for(let j=0;j<N;j++)for(let z=0;z<N;z++)if(B[j*N+N-1-z])for(let x=0;x<N;x++){const i=(j*N+z)*N+x;if(A[j*N+x]&&(d>=1||hash[i]<p))v[i]=1}return v}
+
+/* ---------- room ---------- */
+const stage=$('stage'),rn=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});rn.setPixelRatio(Math.min(2,devicePixelRatio||1));rn.shadowMap.enabled=true;rn.shadowMap.type=THREE.PCFShadowMap;
+stage.prepend(rn.domElement);const el=rn.domElement;el.tabIndex=0;el.setAttribute('aria-label','A sculpture of cubes between two walls. Drag, or use the arrow keys, to turn it.');
+const sc=new THREE.Scene();sc.background=new THREE.Color('#4a2796');
+const cam=new THREE.PerspectiveCamera(30,1,10,600);
+sc.add(new THREE.AmbientLight('#4a2796',1));
+const D=40;
+const lamp=(c,x,z)=>{const l=new THREE.DirectionalLight(c,1);l.position.set(x,0,z);l.castShadow=true;l.shadow.mapSize.set(2048,2048);Object.assign(l.shadow.camera,{left:-D,right:D,top:D,bottom:-D,near:1,far:260});l.shadow.bias=-.0015;l.shadow.normalBias=.04;sc.add(l);return l};
+const lA=lamp(new THREE.Color(.72,.63,-.38),0,120),lB=lamp(new THREE.Color(.72,.22,-.22),120,0);
+const white=new THREE.MeshLambertMaterial({color:'#fff'});
+const wall=(rx,ry,x,y,z)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(400,400),white);m.rotation.set(rx,ry,0);m.position.set(x,y,z);m.receiveShadow=true;sc.add(m)};
+const WL=-37,FL=-31;wall(0,0,200+WL,200+FL,WL);wall(0,Math.PI/2,WL,200+FL,200+WL);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshBasicMaterial({color:'#3a1c7c'}));floor.rotation.x=-Math.PI/2;floor.position.set(200+WL,FL,200+WL);sc.add(floor);
+const MAX=N*N*N,mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),white,MAX);mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.count=0;
+const g=new THREE.Group();g.add(mesh);sc.add(g);
+function size(){const w=stage.clientWidth,h=stage.clientHeight;rn.setSize(w,h,false);cam.aspect=w/h;const k=Math.max(1,1.12/cam.aspect);
+  cam.position.set(92*k,44*k,92*k);cam.lookAt(-11,-3,-11);cam.updateProjectionMatrix();dirty=true}
+let dirty=true;const ro=new ResizeObserver(size);
+
+/* ---------- cubes in flight ---------- */
+const cur=new Float32Array(MAX*3),to=new Float32Array(MAX*3),sp=new Float32Array(MAX).map(()=>3+5*R());let cnt=0,flying=false;
+function build(jump){const v=solid(dens),old=cnt;cnt=0;const at=(x,y,z)=>x>=0&&y>=0&&z>=0&&x<N&&y<N&&z<N&&v[(y*N+z)*N+x];
+  const list=[];for(let y=0;y<N;y++)for(let z=0;z<N;z++)for(let x=0;x<N;x++)if(at(x,y,z)&&!(at(x-1,y,z)&&at(x+1,y,z)&&at(x,y-1,z)&&at(x,y+1,z)&&at(x,y,z-1)&&at(x,y,z+1)))list.push(x-N/2+.5,N/2-.5-y,z-N/2+.5);
+  cnt=list.length/3;to.set(list);
+  if(jump)cur.set(list);else for(let i=old;i<cnt;i++){const s=old?(R()*old|0)*3:-1;for(let k=0;k<3;k++)cur[i*3+k]=s<0?(R()-.5)*110:cur[s+k]}
+  mesh.count=cnt;flying=true}
+function fly(dt){const a=mesh.instanceMatrix.array;let m=0;for(let i=0;i<cnt;i++){const e=1-Math.exp(-sp[i]*dt),q=i*3,o=i*16;
+    for(let k=0;k<3;k++){const d=to[q+k]-cur[q+k];if(Math.abs(d)<.004)cur[q+k]=to[q+k];else{cur[q+k]+=d*e;m=1}a[o+12+k]=cur[q+k]}a[o]=a[o+5]=a[o+10]=a[o+15]=1}
+  mesh.instanceMatrix.needsUpdate=true;flying=!!m;dirty=true}
+
+/* ---------- turning and solving ---------- */
+const Q=THREE.Quaternion,V=THREE.Vector3,up=new V(0,1,0),id=new Q(),right=new V(1,0,-1).normalize();
+const homes=[0,1,2,3].map(i=>new Q().setFromAxisAngle(up,i*Math.PI/2));
+const off=()=>Math.min(...homes.map(h=>g.quaternion.angleTo(h)))*57.2958;
+let mode='play',lv=0,solved=false,homing=0,spin=false,ac=null,drag=null;
+const say=t=>{const m=$('msg');m.textContent='';if(t){const s=document.createElement('span');s.textContent=t;m.append(s)}};
+function chime(){if(!ac)return;[523,659,784,1047].forEach((f,i)=>{const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime+i*.09;o.type='triangle';o.frequency.value=f;v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(.12,t+.02);v.gain.exponentialRampToValueAtTime(.0001,t+.7);o.connect(v).connect(ac.destination);o.start(t);o.stop(t+.75)})}
+const near=()=>homes.reduce((a,h)=>g.quaternion.angleTo(h)<g.quaternion.angleTo(a)?h:a);
+function turn(dx,dy){if(homing)return;const was=off();const a=new Q().setFromAxisAngle(up,dx).multiply(new Q().setFromAxisAngle(right,dy));g.quaternion.premultiply(a).normalize();
+  /* Dragging cannot easily undo a sideways tilt, so moves that already head the right way also shed a little of it. */
+  if(mode==='play'&&!solved&&was<40&&off()<was)g.quaternion.slerp(near(),.08);
+  dirty=true;check()}
+function check(){if(mode==='play'&&!solved&&off()<8){solved=true;homing=1;chime();const[a,b]=levels[lv];drag=null;const an=w=>(/^[aeiou]/.test(w)?'an ':'a ')+w;say(`${an(b)} and ${an(a)}`.replace(/^a/,'A'));$('next').textContent=lv<levels.length-1?'Next puzzle':'Play again';$('next').className='go';$('toMake').className='';$('help').hidden=true;
+  $('hint').textContent=`${cnt.toLocaleString()} cubes, both pictures. Keep turning it to watch them fall apart.`}}
+function level(i){lv=(i+levels.length)%levels.length;solved=false;homing=0;dens=0;carve(pic(levels[lv][0]),pic(levels[lv][1]));build(false);
+  do g.quaternion.set(R()-.5,R()-.5,R()-.5,R()-.5).normalize();while(off()<50);
+  say(`Puzzle ${lv+1} of ${levels.length}`);$('hint').textContent='This cloud of cubes hides two pictures. Drag to turn it until both walls make sense.';$('next').textContent='Skip';$('next').className='';$('toMake').className='go';$('help').hidden=false}
+function show(m){mode=m;for(const i of['play','playB'])$(i).hidden=m!=='play';$('make').hidden=m==='play';homing=0;setSpin(false);
+  if(m==='play')level(lv);else{say('Draw on either pad, or type a letter');homing=1;remake()}}
+function setSpin(v){spin=v;$('spin').setAttribute('aria-pressed',v);$('spin').textContent=v?'Hold still':'Spin it'}
+el.onpointerdown=e=>{try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch(_){}drag=[e.clientX,e.clientY];homing=0;setSpin(false);try{el.setPointerCapture(e.pointerId)}catch(_){}};
+el.onpointermove=e=>{if(!drag)return;const[x,y]=drag;drag=[e.clientX,e.clientY];turn((e.clientX-x)*.008,(e.clientY-y)*.008)};
+el.onpointerup=el.onpointercancel=()=>{drag=null;if(mode==='make'&&off()<6)homing=1};
+el.onkeydown=e=>{const k={ArrowLeft:[-.06,0],ArrowRight:[.06,0],ArrowUp:[0,-.06],ArrowDown:[0,.06]}[e.key];if(k){e.preventDefault();homing=0;turn(...k)}};
+
+/* ---------- make your own ---------- */
+const pads=[$('pA'),$('pB')],ink=[pic('cat'),pic('tooth')];
+function pad(k){const x=pads[k].getContext('2d');x.fillStyle=k?'#ff5f57':'#ffc62e';x.fillRect(0,0,N,N);x.fillStyle='#4a2796';for(let i=0;i<N*N;i++)if(ink[k][i])x.fillRect(i%N,i/N|0,1,1)}
+function remake(){pads.forEach((_,k)=>pad(k));const e=ink.map(a=>!a.includes(1));const fit=G=>raster(x=>{for(let i=0;i<N*N;i++)if(G[i])x.fillRect(i%N*10,(i/N|0)*10,10,10)}); // stretch to full height so the layers line up
+  carve(fit(ink[0]),fit(ink[1]));if(e[0]||e[1])core.fill(0);sil=e[0]||e[1]?[new Uint8Array(N*N),new Uint8Array(N*N)]:sil;build(false);$('stl').disabled=e[0]||e[1];$('stlN').textContent=e[0]||e[1]?'Both pads need a drawing.':''}
+pads.forEach((c,k)=>{let on=0,v=1,p;const at=e=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)/r.width*N,(e.clientY-r.top)/r.height*N]};
+  const dab=(x,y)=>{for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){const X=Math.floor(x+i),Y=Math.floor(y+j);if(i*i+j*j<4.5&&X>=0&&Y>=0&&X<N&&Y<N)ink[k][Y*N+X]=v}};
+  const line=q=>{const n=Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1]))||1;for(let i=1;i<=n;i++)dab(p[0]+(q[0]-p[0])*i/n,p[1]+(q[1]-p[1])*i/n);p=q;pad(k)};
+  c.onpointerdown=e=>{on=1;p=at(e);v=ink[k][Math.min(N-1,p[1]|0)*N+Math.min(N-1,p[0]|0)]?0:1;try{c.setPointerCapture(e.pointerId)}catch(_){}line(p)};
+  c.onpointermove=e=>{if(on)line(at(e))};c.onpointerup=c.onpointercancel=()=>{if(on){on=0;remake();homing=1}}});
+document.querySelectorAll('.stamps').forEach(s=>{s.innerHTML=(s.dataset.pad==='0'?['moth','rocket','star']:['duck','key','moon']).map(n=>`<button data-n="${n}">${n[0].toUpperCase()+n.slice(1)}</button>`).join('');s.onclick=e=>{const n=e.target.dataset.n;if(n){ink[+s.dataset.pad]=pic(n);remake();homing=1}}});
+document.querySelectorAll('[data-clear]').forEach(b=>b.onclick=()=>{ink[+b.dataset.clear].fill(0);remake()});
+['tA','tB'].forEach((t,k)=>$(t).oninput=e=>{const s=e.target.value.trim();if(s){ink[k]=text(s);remake();homing=1}});
+$('dens').oninput=e=>{dens=e.target.value/100;build(false)};
+$('spin').onclick=()=>{homing=0;setSpin(!spin)};$('toMake').onclick=()=>show('make');$('toPlay').onclick=()=>{dens=0;$('dens').value=0;show('play')};
+$('next').onclick=()=>level(lv+1);
+$('help').onclick=()=>{const t=near();const d=g.quaternion.angleTo(t);nudge={to:g.quaternion.clone().slerp(t,Math.max(0,Math.min(.6,1-.2/d))),t:1}};
+let nudge=null;
+
+/* ---------- STL: always the solid version, 1.5 mm per cube, outer faces only ---------- */
+function stl(){const v=solid(1),at=(x,y,z)=>x>=0&&y>=0&&z>=0&&x<N&&y<N&&z<N?v[(y*N+z)*N+x]:0,F=[];
+  const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+  for(let y=0;y<N;y++)for(let z=0;z<N;z++)for(let x=0;x<N;x++)if(at(x,y,z))for(const n of dirs)if(!at(x+n[0],y+n[1],z+n[2])){
+    const a=n.findIndex(q=>q),s=n[a],u=(a+1)%3,w=(a+2)%3,c=[x,y,z];if(s>0)c[a]++;
+    const p=[[0,0],[1,0],[1,1],[0,1]].map(([i,j])=>{const q=c.slice();q[u]+=i;q[w]+=j;return[q[0]*1.5,-q[2]*1.5+N*1.5,(N-q[1])*1.5]});
+    /* grid (x, y down, z) to print (x, -z, up): two flips, so winding is kept as is after the axis swap */
+    const m=[n[0],-n[2],-n[1]],e=(i,j)=>p[j].map((q,k)=>q-p[i][k]),A=e(0,1),B=e(0,2),cr=(A[1]*B[2]-A[2]*B[1])*m[0]+(A[2]*B[0]-A[0]*B[2])*m[1]+(A[0]*B[1]-A[1]*B[0])*m[2];
+    if(cr<0)p.reverse();F.push([m,p[0],p[1],p[2]],[m,p[0],p[2],p[3]])}
+  const b=new ArrayBuffer(84+F.length*50),d=new DataView(b);d.setUint32(80,F.length,true);let o=84;for(const f of F){for(const q of f)for(const k of q){d.setFloat32(o,k,true);o+=4}o+=2}
+  const seen=new Uint8Array(v.length);let parts=0;for(let i=0;i<v.length;i++)if(v[i]&&!seen[i]){parts++;const st=[i];seen[i]=1;while(st.length){const k=st.pop(),x=k%N,z=(k/N|0)%N,y=k/N/N|0;for(const n of dirs)if(at(x+n[0],y+n[1],z+n[2])){const t=((y+n[1])*N+z+n[2])*N+x+n[0];if(!seen[t]){seen[t]=1;st.push(t)}}}}
+  return{b,tri:F.length,parts}}
+$('stl').onclick=async()=>{const{b,parts}=stl(),note=parts>1?` It is ${parts} separate pieces, so it won't print as one object.`:' It is one connected piece, 54 mm tall.';
+  try{if(window.claude&&claude.use){const d=await claude.use('downloads');if(!d)throw 0;await d.save({filename:'two-shadows.stl',data:new Blob([b],{type:'model/stl'})})}
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([b]));a.download='two-shadows.stl';a.click()}$('stlN').textContent='Solid version sent to save.'+note}
+  catch(e){$('stlN').textContent='The file was not saved.'+note}};
+
+/* ---------- loop ---------- */
+function tick(dt){if(flying)fly(dt);
+  if(nudge){g.quaternion.slerp(nudge.to,1-Math.exp(-5*dt));nudge.t-=dt;dirty=true;if(nudge.t<0||drag)nudge=null;check()}
+  if(homing){g.quaternion.slerp(id,1-Math.exp(-6*dt));dirty=true;if(g.quaternion.angleTo(id)<.002){g.quaternion.copy(id);homing=0}}
+  if(spin){const a=off();turn(dt*(a<4&&Math.abs(g.quaternion.x)<.05?.12:.7),0)}}
+let last=0;function loop(t){tick(Math.min(.1,Math.max(0,(t-last)/1000)));last=t;if(dirty){dirty=false;rn.render(sc,cam)}requestAnimationFrame(loop)}
+ro.observe(stage);size();level(0);requestAnimationFrame(loop);
+/* console hook for checking: does the sculpture really project to both pictures? */
+window.shadows={step(s){for(let i=0;i<s*60;i++)tick(1/60);rn.render(sc,cam)},turn,off,stl,level,P,sizeOf:()=>cnt,state:()=>({mode,lv,solved,off:off()}),
+  verify(a,b,d){const A=pic(a),B=pic(b);carve(A,B);const v=solid(d),a2=new Uint8Array(N*N),b2=new Uint8Array(N*N);let n=0;for(let i=0;i<v.length;i++)if(v[i]){n++;const x=i%N,z=(i/N|0)%N,y=i/N/N|0;a2[y*N+x]=1;b2[y*N+N-1-z]=1}
+    let e=0;for(let i=0;i<N*N;i++)e+=(a2[i]!==A[i])+(b2[i]!==B[i]);return{pair:a+'+'+b,cubes:n,wrongPixels:e}}};
+}
+</script></body></html>
